@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CRM Ticketing Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Roboto', sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: linear-gradient(135deg, #f0f4f8, #d9e4f5);
+      color: #2c3e50;
+    }
+    h1 { text-align: center; margin-bottom: 20px; }
+    h2 { color: #007bff; }
+    form, .card, .dashboard {
+      background: #fff;
+      padding: 20px;
+      margin-bottom: 20px;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+    input, select, textarea {
+      width: 100%;
+      margin: 8px 0;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+    button {
+      padding: 10px 16px;
+      margin: 4px;
+      border: none;
+      border-radius: 6px;
+      background: #007bff;
+      color: #fff;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.3s ease;
+    }
+    button:hover { background: #0056b3; }
+    .badge-open { background: #dc3545; color: #fff; padding: 4px 8px; border-radius: 4px; }
+    .badge-progress { background: #ffc107; color: #000; padding: 4px 8px; border-radius: 4px; }
+    .badge-resolved { background: #28a745; color: #fff; padding: 4px 8px; border-radius: 4px; }
+    .charts { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+    canvas { background: #fff; padding: 10px; border-radius: 8px; }
+    .metric { font-size: 16px; margin-top: 10px; text-align: center; }
+    footer {
+      text-align: center;
+      margin-top: 40px;
+      padding: 15px;
+      background: #007bff;
+      color: #fff;
+      border-radius: 8px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <h1>Customer Support Ticketing (CRM Integration)</h1>
+
+  <form id="ticketForm">
+    <h2>Create Ticket</h2>
+    <input id="name" placeholder="Name" required>
+    <input id="email" placeholder="Email" type="email" required>
+    <input id="phone" placeholder="Phone">
+    <input id="company" placeholder="Company">
+    <input id="subject" placeholder="Subject" required>
+    <textarea id="description" placeholder="Description" rows="4" required></textarea>
+    <select id="priority">
+      <option>Low</option>
+      <option>Medium</option>
+      <option>High</option>
+    </select>
+    <button type="submit">Submit Ticket</button>
+  </form>
+
+  <div class="dashboard">
+    <h2>Tickets</h2>
+    <div id="tickets"></div>
+  </div>
+
+  <div class="dashboard">
+    <h2>Analytics</h2>
+    <div class="charts">
+      <canvas id="statusChart" width="400" height="300"></canvas>
+      <canvas id="priorityChart" width="400" height="300"></canvas>
+    </div>
+    <div class="metric" id="avgResolution"></div>
+  </div>
+
+  <footer>
+    Developed by Likith Mallesh MG
+  </footer>
+
+  <script>
+    const API = '/api';
+    let statusChart, priorityChart;
+
+    async function createTicket(e) {
+      e.preventDefault();
+      const payload = {
+        name: document.getElementById('name').value,
+        email: document.getElementById('email').value,
+        phone: document.getElementById('phone').value,
+        company: document.getElementById('company').value,
+        subject: document.getElementById('subject').value,
+        description: document.getElementById('description').value,
+        priority: document.getElementById('priority').value
+      };
+      await fetch(`${API}/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      document.getElementById('ticketForm').reset();
+      refresh();
+    }
+
+    async function refresh() {
+      // Tickets
+      const res = await fetch(`${API}/tickets`);
+      const tickets = await res.json();
+      const container = document.getElementById('tickets');
+      container.innerHTML = '';
+      tickets.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        const badgeClass = t.status === 'Open' ? 'badge-open' : (t.status === 'In Progress' ? 'badge-progress' : 'badge-resolved');
+        div.innerHTML = `
+          <strong>${t.subject}</strong> <span class="${badgeClass}">${t.status}</span><br>
+          ${t.description}<br>
+          Priority: ${t.priority} | CRM Case ID: ${t.crm_case_id || 'N/A'}<br>
+          By: ${t.name} (${t.email}) | ${t.company || ''}<br>
+          <button onclick="updateStatus(${t.id}, 'Open')">Open</button>
+          <button onclick="updateStatus(${t.id}, 'In Progress')">In Progress</button>
+          <button onclick="updateStatus(${t.id}, 'Resolved')">Resolved</button>
+        `;
+        container.appendChild(div);
+      });
+
+      // Analytics
+      const ares = await fetch(`${API}/analytics/summary`);
+      const summary = await ares.json();
+
+      // Status Chart
+      const statusLabels = summary.byStatus.map(s => s.status);
+      const statusCounts = summary.byStatus.map(s => s.count);
+      if (statusChart) statusChart.destroy();
+      statusChart = new Chart(document.getElementById('statusChart'), {
+        type: 'bar',
+        data: { labels: statusLabels, datasets: [{ label: 'Tickets by Status', data: statusCounts, backgroundColor: '#007bff' }] },
+        options: { responsive: true, plugins: { title: { display: true, text: 'Ticket Status Distribution' } } }
+      });
+
+      // Priority Chart
+      const priorityLabels = summary.byPriority.map(p => p.priority);
+      const priorityCounts = summary.byPriority.map(p => p.count);
+      if (priorityChart) priorityChart.destroy();
+      priorityChart = new Chart(document.getElementById('priorityChart'), {
+        type: 'pie',
+        data: { labels: priorityLabels, datasets: [{ data: priorityCounts, backgroundColor: ['#28a745','#ffc107','#dc3545'] }] },
+        options: { responsive: true, plugins: { title: { display: true, text: 'Ticket Priority Distribution' } } }
+      });
+
+      // Average Resolution Time
+      document.getElementById('avgResolution').textContent =
+        summary.avgResolutionMinutes ? `Average Resolution Time: ${summary.avgResolutionMinutes.toFixed(1)} minutes` : 'Average Resolution Time: Not Available';
+    }
+
+    async function updateStatus(id, status) {
+      await fetch(`${API}/tickets/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      refresh();
+    }
+
+    document.getElementById('ticketForm').addEventListener('submit', createTicket);
+    refresh();
+  </script>
+</body>
+</html>
